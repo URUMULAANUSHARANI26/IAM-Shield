@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Privilege graph · IAM Shield{% endblock %}
+{% block content %}
+<header class="chapter-head">
+  <div>
+    <p class="eyebrow"><span class="chapter-num">03</span> Chapter three · topology</p>
+    <h1 class="chapter-title">The path from <em>access</em> to crown jewels.</h1>
+  </div>
+  <p class="chapter-lede">
+    {{ graph_nodes }} identities and resources · {{ graph_edges }} permission edges ·
+    {{ path_count }} escalation paths raised as alerts.
+  </p>
+  <div class="chapter-actions">
+    <form class="form-row" method="get" action="/graph">
+      <label class="sr-only" for="focus-select">Focus the graph on one identity</label>
+      <select id="focus-select" name="principal">
+        <option value="">Whole graph</option>
+        {% for p in principals %}
+        <option value="{{ p.id }}" {{ 'selected' if focus and focus.id == p.id else '' }}>{{ p.name }} ({{ p.kind }})</option>
+        {% endfor %}
+      </select>
+      <button class="btn primary" type="submit">Focus</button>
+      {% if focus %}<a class="btn ghost" href="/graph">Clear focus</a>{% endif %}
+    </form>
+  </div>
+</header>
+
+<h2 class="sr-only">Topology and escalation paths</h2>
+<div class="graph-shell reveal">
+  <div class="legend">
+    <span><i class="access"></i> access</span>
+    <span><i class="modify"></i> privilege escalation</span>
+    <span><i class="assume"></i> assume role</span>
+    <span><i class="trust"></i> resource policy</span>
+  </div>
+  <div class="graph-scroll">{{ graph_svg|safe }}</div>
+  <p class="muted small" style="margin:var(--s-3) 0 0">
+    Node colour encodes composite risk (green low → red critical). Escalation edges are drawn only where the policy graph
+    proves a principal can act on itself or on a more privileged identity.
+    {% if focus %}Focused on <span class="mono">{{ focus.name }}</span>.{% endif %}
+  </p>
+</div>
+
+{% if paths %}
+{% set lead = paths[0] %}
+<section class="path reveal" data-path style="margin-top:var(--s-4)" aria-labelledby="lead-path-title">
+  <div class="path-head">
+    <p class="eyebrow" style="margin:0"><span class="chapter-num">●</span> Highest-risk chain</p>
+    <h2 class="path-title" id="lead-path-title">{{ lead.source_name }} <span class="muted">→</span> {{ lead.target_name }}</h2>
+    <span class="sev {{ 'critical' if lead.score >= 0.9 else ('high' if lead.score >= 0.7 else 'medium') }}">{{ '%.2f'|format(lead.score) }}</span>
+    <button class="btn ghost" type="button" data-replay style="margin-left:auto">Replay the path</button>
+  </div>
+  <p class="small" style="color:var(--text-dim);max-width:70ch">{{ lead.explanation }}</p>
+  <ol class="chain">
+    {% for step in lead.steps %}
+    <li>
+      <div>
+        <span class="mono small" style="color:var(--heading)">{{ step.action }}</span>
+        <div class="step-why">{{ step.detail }}</div>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+<section class="card reveal" style="margin-top:var(--s-4)">
+  <h3>Escalation paths ({{ path_count }}{% if paths|length < path_count %}, top {{ paths|length }} shown{% endif %})</h3>
+  {% if paths %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Source</th><th>Target</th><th>Technique</th><th>Score</th><th>Chain</th></tr></thead>
+      <tbody>
+      {% for path in paths %}
+        <tr>
+          <td class="small wrap-any">{{ path.source_name }}</td>
+          <td class="small wrap-any">{{ path.target_name }}<div class="tiny muted">{{ path.target_kind.replace('_', ' ') }}</div></td>
+          <td class="small">{{ path.explanation }}</td>
+          <td class="mono small"><span class="sev {{ 'critical' if path.score >= 0.9 else ('high' if path.score >= 0.7 else 'medium') }}">{{ '%.2f'|format(path.score) }}</span></td>
+          <td class="tiny wrap-any">
+            <ol style="margin:0;padding-left:16px">
+              {% for step in path.steps %}<li>{{ step.action }} — <span class="muted">{{ step.detail }}</span></li>{% endfor %}
+            </ol>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <p>No escalation path found in this replay. Every principal stays inside the permissions its role already needs.</p>
+    <a class="btn ghost" href="/identities">Review identity risk</a>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

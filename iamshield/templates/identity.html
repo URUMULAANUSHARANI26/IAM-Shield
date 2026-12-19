@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}{{ principal.name }} · IAM Shield{% endblock %}
+{% block content %}
+<header class="chapter-head">
+  <div>
+    <p class="eyebrow"><span class="chapter-num">02·{{ '%02d'|format(principal.id) }}</span> Identity dossier</p>
+    <h1 class="chapter-title">{{ principal.name }}</h1>
+  </div>
+  <p class="chapter-lede mono wrap-any tiny">{{ principal.arn }}</p>
+  <div class="chapter-actions">
+    <span class="badge">{{ principal.account }} · {{ principal.kind }}</span>
+    <a class="btn ghost" href="/graph?principal={{ principal.id }}">Show in graph</a>
+    <a class="btn ghost" href="/identities">All identities</a>
+  </div>
+</header>
+
+<h2 class="sr-only">Risk summary and evidence</h2>
+<div class="grid cols-4">
+  <div class="card reveal">
+    <h3>Composite risk</h3>
+    {% if risk %}
+      <div class="value {{ 'danger' if risk.score >= 80 else ('warn' if risk.score >= 60 else 'accent') }}" data-countup="{{ risk.score }}" data-decimals="1">{{ risk.score|round1 }}</div>
+      <div class="hint">{{ risk.breakdown.severity }}{% if risk.breakdown.amplifiers %} · {{ risk.breakdown.amplifiers|length }} amplifier(s){% endif %}</div>
+    {% else %}
+      <div class="value ok">0</div><div class="hint">no findings</div>
+    {% endif %}
+  </div>
+  <div class="card reveal" style="--i:1">
+    <h3>Granted vs used</h3>
+    <div class="value accent">{{ used_count }}<span class="muted" style="font-size:1.4rem"> / {{ grant_count }}</span></div>
+    <div class="hint">actions exercised in telemetry / effective actions</div>
+  </div>
+  <div class="card reveal" style="--i:2">
+    <h3>Unused sensitive grants</h3>
+    <div class="value warn" data-countup="{{ unused_sensitive|length }}">{{ unused_sensitive|length }}</div>
+    <div class="hint">least-privilege candidates (critical / high first)</div>
+  </div>
+  <div class="card reveal" style="--i:3">
+    <h3>Status</h3>
+    <div class="value {{ 'danger' if principal.admin else 'ok' }}" style="font-size:1.6rem">{{ 'administrator' if principal.admin else 'standard' }}</div>
+    <div class="hint">MFA {{ principal.mfa|ton }} · created {{ principal.created_at|ts('%Y-%m-%d') }}</div>
+  </div>
+</div>
+
+<div class="grid side" style="margin-top:var(--s-4)">
+  <div class="card reveal">
+    <h3>Risk composition</h3>
+    {% if risk %}
+      {% for key, value in [('behavior', risk.behavior), ('graph', risk.graph), ('over_grant', risk.over_grant)] %}
+      <div class="bar-row">
+        <span class="label">{{ key.replace('_', ' ') }}</span>
+        <div class="bar {{ 'danger' if value >= 0.8 else ('warn' if value >= 0.5 else '') }}"><span style="width: {{ (value * 100)|round }}%"></span></div>
+        <span class="num">{{ '%.2f'|format(value) }}</span>
+      </div>
+      {% endfor %}
+      {% if risk.breakdown.amplifiers %}
+      <ul class="small muted" style="margin:var(--s-3) 0 0; padding-left:18px">
+        {% for amp in risk.breakdown.amplifiers %}<li>{{ amp }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+    {% else %}
+      <p class="muted small">No risk snapshot for this identity in the current run.</p>
+    {% endif %}
+
+    <h3 style="margin-top:var(--s-5)">Attached policies</h3>
+    <div class="form-row">
+      {% for arn in identity_policies %}<span class="chip mono wrap-any">{{ arn.split('/')[-1] }}</span>{% else %}<span class="muted small">none</span>{% endfor %}
+    </div>
+    {% if boundary_policies %}
+      <h3 style="margin-top:var(--s-4)">Permissions boundary</h3>
+      <div class="form-row">
+        {% for arn in boundary_policies %}<span class="chip mono">{{ arn.split('/')[-1] }}</span>{% endfor %}
+      </div>
+    {% endif %}
+
+    <h3 style="margin-top:var(--s-5)">Recent telemetry ({{ events|length }} of last 25)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Time</th><th>Action</th><th>Resource</th><th>Source</th><th>Result</th></tr></thead>
+        <tbody>
+        {% for event in events %}
+          <tr>
+            <td class="mono tiny nowrap">{{ event.ts|ts }}</td>
+            <td class="mono tiny">{{ event.action }}</td>
+            <td class="tiny wrap-any">{{ (event.resource_arn or '—').split(':::')[-1].split(':')[-1] }}</td>
+            <td class="tiny">{{ event.source_ip }} {{ event.country }}</td>
+            <td class="tiny {{ 'muted' if event.success else '' }}">{{ 'ok' if event.success else (event.error_code or 'denied') }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card reveal" style="--i:1">
+    <h3>Unused sensitive permissions</h3>
+    {% if unused_sensitive %}
+      {% for item in unused_sensitive %}
+      <div class="small" style="display:flex;justify-content:space-between;gap:var(--s-2);padding:7px 0;border-bottom:1px solid var(--border)">
+        <span class="mono">{{ item.action }}</span><span class="sev {{ 'critical' if item.tier == 'critical' else ('high' if item.tier == 'high' else 'medium') }}">{{ item.tier }}</span>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p class="muted small">Every sensitive grant has been exercised.</p>
+    {% endif %}
+    {% if over_grant %}
+    <div class="notice" style="margin-top:var(--s-4)"><p>{{ over_grant.summary }}</p></div>
+    {% endif %}
+  </div>
+</div>
+
+{% if paths %}
+<section class="card reveal" style="margin-top:var(--s-4)">
+  <h3>Privilege-escalation paths</h3>
+  {% for path in paths %}
+  <div class="path" style="border-color:var(--border);background:var(--stage)">
+    <div class="path-head">
+      <span class="path-title">→ {{ path.target_name }}</span>
+      <span class="sev {{ 'critical' if path.score >= 0.9 else 'high' }}">score {{ '%.2f'|format(path.score) }}</span>
+    </div>
+    <div class="small muted">{{ path.explanation }}</div>
+    <ol class="chain">
+      {% for step in path.steps %}
+      <li><div><strong class="mono small">{{ step.action }}</strong> <span class="step-why">{{ step.detail }}</span></div></li>
+      {% endfor %}
+    </ol>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<div class="grid side" style="margin-top:var(--s-4)">
+  <div class="card reveal">
+    <h3>Findings for this identity</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Kind</th><th>Severity</th><th>Finding</th><th>Score</th></tr></thead>
+        <tbody>
+        {% for alert in alerts %}
+          <tr>
+            <td class="small">{{ alert.kind.replace('_', ' ') }}</td>
+            <td><span class="sev {{ alert.severity }}">{{ alert.severity }}</span></td>
+            <td class="small">{{ alert.title }}{% if alert.incident_id %} · <a href="/incidents/{{ alert.incident_id }}">incident</a>{% endif %}</td>
+            <td class="mono small">{{ '%.2f'|format(alert.score) }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="muted small">No findings in this run.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if conflicts %}
+      <h3 style="margin-top:var(--s-5)">Conflicting access controls</h3>
+      {% for conflict in conflicts %}<div class="notice" style="margin-bottom:var(--s-2)"><p>{{ conflict.summary }}</p></div>{% endfor %}
+    {% endif %}
+  </div>
+  <div class="card reveal" style="--i:1">
+    <h3>Remediation history</h3>
+    {% for action in actions %}
+      <div class="small" style="padding:9px 0;border-bottom:1px solid var(--border)">
+        #{{ action.id }} {{ action.title }}
+        <div class="tiny muted">{{ action.status }} · {{ action.risk_class }} risk · blast radius {{ action.blast_radius }}</div>
+      </div>
+    {% else %}
+      <p class="muted small">No remediation actions proposed for this identity.</p>
+    {% endfor %}
+    <div class="form-row" style="margin-top:var(--s-4)"><a class="btn ghost" href="/remediation">Remediation queue</a></div>
+  </div>
+</div>
+{% endblock %}

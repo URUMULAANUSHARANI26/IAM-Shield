@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}IAM Shield{% endblock %}</title>
+  <meta name="description" content="IAM Shield detects cloud privilege escalation, over-granted identities and behavioural anomalies, and stages least-privilege fixes for approval.">
+  <meta name="color-scheme" content="dark">
+  <link rel="preload" href="/static/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/style.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body data-page="{{ active }}">
+  <a class="sr-only" href="#main">Skip to content</a>
+  <div class="stage">
+    <aside class="rail" aria-label="Console navigation">
+      <div class="rail-top">
+        <a class="rail-brand" href="/">
+          <span class="rail-mark" aria-hidden="true">IS</span>
+          <span>
+            <span class="rail-word">IAM <em>Shield</em></span>
+            <span class="rail-sub">Replay console</span>
+          </span>
+        </a>
+      </div>
+
+      <nav aria-label="Console chapters">
+        <ul class="rail-nav" id="rail-nav" data-rail-nav>
+          {% for path, label, key in nav %}
+          <li>
+            <a class="rail-link{{ ' is-active' if key == active }}" href="{{ path }}"{% if key == active %} aria-current="page"{% endif %}>
+              <span class="idx" aria-hidden="true">{{ '%02d'|format(loop.index) }}</span>
+              <span>{{ label }}</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+      </nav>
+
+      <div class="rail-meta">
+        <span>Run <strong>#{{ run.id if run else '—' }}</strong></span>
+        <span>{{ (run.stats or {}).get('events_total', 0) if run else 0 }} events replayed</span>
+        <span>{{ (run.started_at|ts) if run and run.started_at else '—' }} UTC</span>
+        <span>Backend <strong>{{ aws_backend }}</strong></span>
+      </div>
+    </aside>
+
+    <main class="screen" id="main">
+      {% if msg %}<div class="notice info reveal" role="status" style="margin-bottom:var(--s-4)"><h2>Done</h2><p>{{ msg }}</p></div>{% endif %}
+      {% if err %}<div class="notice danger reveal" role="alert" style="margin-bottom:var(--s-4)"><h2>Refused</h2><p>{{ err }}</p></div>{% endif %}
+      {% block content %}{% endblock %}
+      <footer class="screen-foot tiny muted" style="margin-top:var(--s-9);padding-top:var(--s-4);border-top:1px solid var(--border)">
+        IAM Shield · synthetic replay fixture · every proposed change runs as an approval-gated runbook against the shadow inventory.
+      </footer>
+    </main>
+  </div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

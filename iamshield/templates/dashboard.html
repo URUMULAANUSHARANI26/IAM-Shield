@@ -1,0 +1,299 @@
+{% extends "base.html" %}
+{% block title %}Overview · IAM Shield{% endblock %}
+{% block content %}
+{% set noise = evaluation.noise_reduction if evaluation.available else {} %}
+{% set incidents_count = incidents|length %}
+{% set top = incidents[0] if incidents else None %}
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <p class="eyebrow">
+      <span style="color:var(--accent)">●</span>
+      IAM Shield · replay of {{ '{:,}'.format(stats.events_total) }} audited events
+    </p>
+    <h1 class="hero-title" id="hero-title">
+      <span class="line"><span>Watch privilege escalate</span></span>
+      <span class="line"><span><em>before</em> it becomes an incident.</span></span>
+    </h1>
+    <p class="hero-body">
+      Nobody grants admin — they borrow it, one hop at a time. Graph-walked escalation paths,
+      behavioural anomalies and least-privilege fixes staged on one screen. Each alert arrives
+      scored, explained and paired with the exact permission to remove.
+    </p>
+    <div class="hero-actions">
+      {% if top %}
+      <a class="btn primary" href="/incidents/{{ top.id }}">Open today's incident</a>
+      <a class="btn ghost" href="/graph">Walk the graph</a>
+      {% else %}
+      <a class="btn primary" href="/graph">Walk the graph</a>
+      <a class="btn ghost" href="/alerts">Read the findings</a>
+      {% endif %}
+      <form action="/api/analysis/run" method="post" data-pending="Replaying…">
+        <button class="btn ghost" type="submit">Re-run replay</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="hero-panel">
+    {% if top %}
+    <p class="score-label">Highest correlated risk</p>
+    <div class="score-row">
+      <span class="score{% if top.risk_score >= 80 %} is-hot{% endif %}" data-countup="{{ top.risk_score }}" data-decimals="1">{{ top.risk_score|round1 }}</span>
+      <span class="score-unit">/ 100</span>
+    </div>
+    <div class="score-meta">
+      <span class="sev {{ top.severity }}">{{ top.severity }}</span>
+      <span class="chip">{{ top.technique }}</span>
+      <span class="chip mono">{{ top.principal_name }}</span>
+    </div>
+    {% else %}
+    <p class="score-label">Highest correlated risk</p>
+    <div class="score-row"><span class="score ok">—</span><span class="score-unit">clean run</span></div>
+    <p class="hint">No behavioural alert crossed the correlation threshold in this replay.</p>
+    {% endif %}
+
+    <ul class="evidence">
+      <li>{{ stats.escalation_paths }} escalation paths walked from the policy graph</li>
+      <li>{{ noise.get('candidate_events', 0) }} candidate events narrowed to {{ noise.get('behavior_alerts', 0) }} behavioural alerts</li>
+      <li>{{ critical_count }} identities carry admin or crown-jewel reach</li>
+      <li>{{ stats.over_grants }} residual over-grants staged for removal</li>
+    </ul>
+  </div>
+</section>
+
+<h2 class="sr-only">Run totals and open incidents</h2>
+<div class="grid cols-4 band-stats" role="group" aria-label="Run totals">
+  <div class="card reveal" style="--i:0">
+    <h3>Open incidents</h3>
+    <div class="value {{ 'danger' if incidents_count else 'ok' }}" data-countup="{{ incidents_count }}">{{ incidents_count }}</div>
+    <p class="hint">
+      {% for inc in incidents[:3] %}{{ inc.severity }}{{ ", " if not loop.last else "" }}{% endfor %}
+      {% if not incidents %}no correlated incidents{% endif %}
+    </p>
+  </div>
+  <div class="card reveal" style="--i:1">
+    <h3>Identities at high risk</h3>
+    <div class="value warn" data-countup="{{ critical_count }}">{{ critical_count }}</div>
+    <p class="hint">{{ risk_count }} identities above 40 / 100 · {{ stats.over_grants }} residual over-grants</p>
+  </div>
+  <div class="card reveal" style="--i:2">
+    <h3>Escalation paths</h3>
+    <div class="value accent" data-countup="{{ stats.escalation_paths }}">{{ stats.escalation_paths }}</div>
+    <p class="hint">{{ stats.conflicts }} conflicting access controls · {{ stats.change_points }} deploy-linked shifts</p>
+  </div>
+  <div class="card reveal" style="--i:3">
+    <h3>Alert noise reduction</h3>
+    <div class="value ok">{{ noise.get('suppression_ratio', 0)|pct }}</div>
+    <p class="hint">{{ noise.get('candidate_events', 0) }} candidate events → {{ noise.get('behavior_alerts', 0) }} alerts → {{ noise.get('incidents', incidents_count) }} incidents</p>
+  </div>
+</div>
+
+<div class="grid side" style="margin-top:var(--s-4)">
+  <div class="card reveal">
+    <h3>Incidents correlated from alerts, topology and time</h3>
+    {% if incidents %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Incident</th><th>Severity</th><th>Risk</th><th>Technique</th><th>Opened</th></tr></thead>
+        <tbody>
+        {% for inc in incidents %}
+          <tr>
+            <td><a href="/incidents/{{ inc.id }}">{{ inc.title }}</a><div class="tiny muted mono">{{ inc.principal_name }}</div></td>
+            <td><span class="sev {{ inc.severity }}">{{ inc.severity }}</span></td>
+            <td class="mono">{{ inc.risk_score|round1 }}</td>
+            <td class="small">{{ inc.technique }}</td>
+            <td class="small nowrap">{{ inc.opened_at|ts }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty">
+      <p>No behavioural alert crossed the correlation threshold in this run.</p>
+      <a class="btn ghost" href="/alerts">Inspect raw findings</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="card reveal" style="--i:1">
+    <h3>Detection quality on the replay</h3>
+    {% if evaluation.available %}
+    <dl class="detail-list">
+      <div><dt>Alert precision</dt><dd class="mono">{{ evaluation.alert_level.precision|pct }}</dd></div>
+      <div><dt>Alert recall</dt><dd class="mono">{{ evaluation.alert_level.recall|pct }}</dd></div>
+      <div><dt>Incident F1</dt><dd class="mono">{{ evaluation.incident_level.f1|pct }}</dd></div>
+      <div><dt>Median time to detect</dt><dd class="mono">{{ evaluation.detection_time.median_minutes|round1 }} min</dd></div>
+      <div><dt>False-positive labels</dt><dd class="mono">{{ evaluation.alert_level.false_positive_labels|length }}</dd></div>
+    </dl>
+    <div class="form-row" style="margin-top:var(--s-4)"><a class="btn ghost" href="/evaluation">Full evaluation</a></div>
+    {% else %}
+    <div class="empty"><p>Ground-truth labels are not loaded for this run, so precision and recall cannot be scored.</p><a class="btn ghost" href="/evaluation">Open evaluation</a></div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid side" style="margin-top:var(--s-4)">
+  <div class="card reveal">
+    <h3>Highest-risk identities</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Identity</th><th>Account</th><th>Risk</th><th>Graph</th><th>Behaviour</th><th>Over-grant</th></tr></thead>
+        <tbody>
+        {% for row in risks %}
+          <tr>
+            <td><a href="/identities/{{ row.id }}">{{ row.name }}</a>
+              <div class="tiny muted">{{ row.kind }}{% if row.admin %} · admin{% endif %}{% if not row.mfa %} · no MFA{% endif %}</div>
+            </td>
+            <td class="small">{{ row.account }}</td>
+            <td style="min-width:120px">
+              <div class="bar {{ 'danger' if row.score >= 80 else ('warn' if row.score >= 60 else '') }}"><span style="width: {{ row.score }}%"></span></div>
+              <span class="tiny mono">{{ row.score|round1 }}</span>
+            </td>
+            <td class="mono small">{{ '%.2f'|format(row.graph) }}</td>
+            <td class="mono small">{{ '%.2f'|format(row.behavior) }}</td>
+            <td class="mono small">{{ '%.2f'|format(row.over_grant) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card reveal">
+      <h3>Risk distribution across alerts</h3>
+      {% for sev in severity_order %}
+        {% set count = severity_counts.get(sev, 0) %}
+        <div class="bar-row">
+          <span class="label">{{ sev }}</span>
+          <div class="bar {{ 'danger' if sev == 'critical' else ('warn' if sev in ['high','medium'] else '') }}"><span style="width: {{ (count * 100 / (risks|length or 1)) }}%"></span></div>
+          <span class="num">{{ count }}</span>
+        </div>
+      {% endfor %}
+    </div>
+
+    <div class="card reveal" style="--i:1">
+      <h3>Recent behavioural alerts</h3>
+      {% for alert in recent_alerts %}
+        <div class="small" style="padding:9px 0;border-bottom:1px solid var(--border)">
+          <span class="sev {{ alert.severity }}">{{ alert.severity }}</span>
+          <a href="/alerts?q={{ alert.principal_name }}">{{ alert.principal_name }}</a>
+          <div class="tiny muted">{{ alert.title }} · {{ alert.ts|ts }}</div>
+        </div>
+      {% else %}
+        <p class="muted small">None in this run.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<section class="card reveal" style="margin-top:var(--s-4)">
+  <h3>Latest telemetry in the replay</h3>
+  <ul class="tape">
+    {% for event in event_rows %}
+    <li>
+      <span class="t">{{ event.ts|tsfull }}</span>
+      <span class="act">{{ event.principal_name if event.principal_name is defined else event.principal_arn.split('/')[-1] }}</span>
+      <span class="src">{{ event.action }}{% if event.resource_arn %} → {{ event.resource_arn.split(':')[-1] }}{% endif %}</span>
+      <span class="res {{ 'deny' if not event.success else 'muted' }}">{{ 'ok' if event.success else (event.error_code or 'denied') }}</span>
+    </li>
+    {% else %}
+    <li><span class="t">—</span><span class="act">No audit events in this run.</span><span class="src"></span><span class="res"></span></li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="card reveal inputs-panel" id="inputs" style="margin-top:var(--s-4)" aria-labelledby="inputs-title">
+  <div class="inputs-head">
+    <div>
+      <p class="eyebrow"><span class="chapter-num">02b</span> Replay inputs</p>
+      <h2 class="chapter-title" id="inputs-title" style="font-size:var(--fs-5)">Set the run <em>yourself</em>.</h2>
+      <p class="small muted inputs-lede">
+        Baseline {{ params.get('baseline_days') }} days ending {{ params.get('baseline_end', '')[:16] }} UTC ·
+        anomaly threshold {{ params.get('anomaly_threshold') }} ·
+        correlation window {{ params.get('correlation_window_minutes') }} min ·
+        {{ '{:,}'.format(stats.events_total) }} events scored in {{ stats.duration_ms }} ms ·
+        {{ open_action_count }} remediation action(s) awaiting review.
+      </p>
+    </div>
+    <a class="btn ghost" href="/remediation">Review remediation</a>
+  </div>
+
+  <div class="inputs-grid">
+    <form class="inputs-form" method="post" action="/analysis/run" data-pending="Scoring…" aria-labelledby="run-form-title">
+      <h3 id="run-form-title">Analysis run</h3>
+      <div class="field">
+        <label for="in-baseline">Baseline window · days</label>
+        <input class="input" id="in-baseline" name="baseline_days" type="number" min="1" max="14" step="1" required
+               value="{{ params.get('baseline_days', 7) }}"
+               aria-describedby="in-baseline-hint">
+        <p class="tiny muted" id="in-baseline-hint">1–14 days of quiet history used as each identity's normal.</p>
+      </div>
+      <div class="field">
+        <label for="in-threshold">Anomaly threshold</label>
+        <input class="input" id="in-threshold" name="anomaly_threshold" type="number" min="0.30" max="0.95" step="0.01" required
+               value="{{ params.get('anomaly_threshold', 0.62) }}"
+               aria-describedby="in-threshold-hint">
+        <p class="tiny muted" id="in-threshold-hint">0.30–0.95. Lower surfaces more calls as behavioural alerts.</p>
+      </div>
+      <div class="field">
+        <label for="in-window">Correlation window · minutes</label>
+        <input class="input" id="in-window" name="correlation_window_minutes" type="number" min="5" max="120" step="1" required
+               value="{{ params.get('correlation_window_minutes', 25) }}"
+               aria-describedby="in-window-hint">
+        <p class="tiny muted" id="in-window-hint">5–120 minutes. Alerts on one identity inside the window become one incident.</p>
+      </div>
+      <div class="form-row">
+        <button class="btn primary" type="submit">Run with these inputs</button>
+        <a class="btn ghost" href="/overview#inputs">Reset to current run</a>
+      </div>
+    </form>
+
+    <form class="inputs-form" method="post" action="/telemetry/events" data-pending="Adding…" aria-labelledby="event-form-title">
+      <h3 id="event-form-title">Add an audit event</h3>
+      <div class="field">
+        <label for="in-principal">Principal</label>
+        <select id="in-principal" name="principal_arn" required>
+          {% for p in principals %}
+          <option value="{{ p.arn }}">{{ p.name }} · {{ p.kind }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="in-action">Action</label>
+        <input class="input" id="in-action" name="action" type="text" required maxlength="96"
+               value="{{ known_actions[0] if known_actions else '' }}"
+               placeholder="s3:GetObject" list="known-actions" autocomplete="off"
+               aria-describedby="in-action-hint">
+        <datalist id="known-actions">
+          {% for action in known_actions %}<option value="{{ action }}"></option>{% endfor %}
+        </datalist>
+        <p class="tiny muted" id="in-action-hint">Use service:Operation from the replay's own action list where you can.</p>
+      </div>
+      <div class="field">
+        <label for="in-resource">Resource ARN <span class="tiny muted">(optional)</span></label>
+        <input class="input" id="in-resource" name="resource_arn" type="text" maxlength="255"
+               placeholder="arn:aws:s3:::finance-exports/*" autocomplete="off">
+      </div>
+      <div class="inputs-inline">
+        <div class="field">
+          <label for="in-outcome">Outcome</label>
+          <select id="in-outcome" name="outcome">
+            <option value="success">Success</option>
+            <option value="denied">Denied</option>
+          </select>
+        </div>
+        <label class="check">
+          <input type="checkbox" name="mfa_used" value="1">
+          <span>MFA present</span>
+        </label>
+      </div>
+      <div class="form-row">
+        <button class="btn primary" type="submit">Add event</button>
+      </div>
+      <p class="tiny muted">Stored immediately, then folded into scoring the next time the replay runs.</p>
+    </form>
+  </div>
+</section>
+{% endblock %}

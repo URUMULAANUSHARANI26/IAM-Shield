@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% block title %}{{ incident.title }} · IAM Shield{% endblock %}
+{% block content %}
+<header class="chapter-head">
+  <div>
+    <p class="eyebrow"><span class="chapter-num">04·{{ '%02d'|format(incident.id) }}</span> Incident dossier</p>
+    <h1 class="chapter-title">{{ incident.title }}</h1>
+  </div>
+  <p class="chapter-lede">{{ incident.principal_name }} · <span class="mono wrap-any tiny">{{ incident.principal_arn }}</span></p>
+  <div class="chapter-actions">
+    <span class="sev {{ incident.severity }}">{{ incident.severity }}</span>
+    <a class="btn ghost" href="/incidents">All incidents</a>
+  </div>
+</header>
+
+<h2 class="sr-only">Incident summary</h2>
+<div class="grid cols-4">
+  <div class="card reveal">
+    <h3>Composite risk</h3>
+    <div class="value {{ 'danger' if incident.risk_score >= 80 else ('warn' if incident.risk_score >= 60 else 'accent') }}" data-countup="{{ incident.risk_score }}" data-decimals="1">{{ incident.risk_score|round1 }}</div>
+    <div class="hint">behaviour · graph · over-grant weighted</div>
+  </div>
+  <div class="card reveal" style="--i:1">
+    <h3>Status</h3>
+    <div class="value" style="font-size:1.6rem">{{ incident.status }}</div>
+    <div class="hint">opened {{ incident.opened_at|ts }}{% if incident.closed_at %} · closed {{ incident.closed_at|ts }}{% endif %}</div>
+  </div>
+  <div class="card reveal" style="--i:2">
+    <h3>Alerts</h3>
+    <div class="value accent" data-countup="{{ alerts|length }}">{{ alerts|length }}</div>
+    <div class="hint">correlated into this incident</div>
+  </div>
+  <div class="card reveal" style="--i:3">
+    <h3>Detected in</h3>
+    <div class="value ok" style="font-size:1.6rem">{{ run.stats.duration_ms or 0 }} ms</div>
+    <div class="hint">{{ run.stats.events_scored }} events scored in run #{{ run.id }}</div>
+  </div>
+</div>
+
+{% if incident.technique or incident.probable_cause %}
+<div class="notice reveal" style="margin-top:var(--s-4)">
+  <h2>Probable cause</h2>
+  <p><strong style="color:var(--heading)">{{ incident.technique or 'unclassified' }}</strong> — {{ incident.probable_cause }}</p>
+</div>
+{% endif %}
+
+<div class="grid side" style="margin-top:var(--s-4)">
+  <div class="card reveal">
+    <h3>Timeline</h3>
+    <ul class="timeline">
+      {% for item in timeline %}
+      <li class="{{ item.severity or 'info' }}">
+        <span class="mono tiny nowrap">{{ item.ts|ts }}</span>
+        <strong>{{ item.title }}</strong>
+        {% if item.detail %}<div class="small muted">{{ item.detail }}</div>{% endif %}
+      </li>
+      {% else %}
+      <li class="info">No timeline entries.</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="card reveal" style="--i:1">
+    <h3>Risk composition</h3>
+    {% if risk.components %}
+      {% for key, value in risk.components.items() %}
+      <div class="bar-row">
+        <span class="label">{{ key.replace('_', ' ') }}</span>
+        <div class="bar {{ 'danger' if value >= 0.8 else ('warn' if value >= 0.5 else '') }}"><span style="width: {{ (value * 100)|round }}%"></span></div>
+        <span class="num">{{ '%.2f'|format(value) }}</span>
+      </div>
+      {% endfor %}
+      {% if risk.weights %}
+      <p class="tiny muted" style="margin:var(--s-3) 0 0">Weights: behaviour {{ risk.weights.behavior }}, graph {{ risk.weights.graph }}, over-grant {{ risk.weights.over_grant }}{% if risk.amplifiers %} · {{ risk.amplifiers|join('; ') }}{% endif %}</p>
+      {% endif %}
+    {% else %}
+      <p class="muted small">No risk decomposition recorded.</p>
+    {% endif %}
+
+    <h3 style="margin-top:var(--s-5)">Behavioural signals</h3>
+    <div class="form-row">
+      {% for signal in evidence.signals or [] %}<span class="chip">{{ signal.replace('_', ' ') }}</span>{% else %}<span class="muted small">none</span>{% endfor %}
+    </div>
+    {% if evidence.event_ids %}
+      <p class="tiny muted wrap-any" style="margin-top:var(--s-3)">{{ evidence.event_ids|length }} contributing audit events: {{ evidence.event_ids[:12]|join(', ') }}{{ '…' if evidence.event_ids|length > 12 else '' }}</p>
+    {% endif %}
+  </div>
+</div>
+
+{% if evidence.escalation_path or evidence.crown_jewel_path %}
+<section class="card reveal" style="margin-top:var(--s-4)">
+  <h3>Graph evidence</h3>
+  {% for path in [evidence.escalation_path, evidence.crown_jewel_path] if path %}
+  <div class="path" style="background:var(--stage)">
+    <div class="path-head">
+      <span class="path-title">{{ path.source_name }} → {{ path.target_name }}</span>
+      <span class="sev {{ 'critical' if path.score >= 0.9 else ('high' if path.score >= 0.7 else 'medium') }}">score {{ '%.2f'|format(path.score) }}</span>
+      <span class="chip">{{ path.target_kind.replace('_', ' ') }}</span>
+    </div>
+    <div class="small muted">{{ path.explanation }}</div>
+    {% if path.steps %}
+    <ol class="chain">
+      {% for step in path.steps %}<li><div><strong class="mono small">{{ step.action }}</strong> <span class="step-why">{{ step.detail }}</span></div></li>{% endfor %}
+    </ol>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <p class="small muted" style="margin-top:var(--s-3)">Reachability is computed on the live policy graph, including inline policies, permission boundaries, role trust policies and resource-based policies.</p>
+</section>
+{% endif %}
+
+{% if evidence.over_grant or evidence.conflicts %}
+<div class="grid side" style="margin-top:var(--s-4)">
+  {% if evidence.over_grant %}
+  <div class="card reveal">
+    <h3>Residual over-grant</h3>
+    <div class="hint" style="margin-bottom:var(--s-2)">residual ratio {{ '%.2f'|format(evidence.over_grant.residual_ratio or 0) }} of sensitive grants never exercised</div>
+    {% for item in evidence.over_grant.unused or [] %}
+      <div class="small" style="display:flex;justify-content:space-between;gap:var(--s-2);padding:7px 0;border-bottom:1px solid var(--border)">
+        <span class="mono">{{ item.action }}</span><span class="sev {{ item.tier }}">{{ item.tier }}</span>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if evidence.conflicts %}
+  <div class="card reveal" style="--i:1">
+    <h3>Conflicting access controls</h3>
+    {% for conflict in evidence.conflicts %}<div class="notice" style="margin-bottom:var(--s-2)"><p>{{ conflict.summary }}</p></div>{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<section class="card reveal" style="margin-top:var(--s-4)">
+  <h3>Correlated alerts</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Time</th><th>Kind</th><th>Severity</th><th>Finding</th><th>Score</th></tr></thead>
+      <tbody>
+      {% for alert in alerts %}
+        <tr>
+          <td class="tiny mono nowrap">{{ alert.ts|ts }}</td>
+          <td class="small">{{ alert.kind.replace('_', ' ') }}</td>
+          <td><span class="sev {{ alert.severity }}">{{ alert.severity }}</span></td>
+          <td class="small">{{ alert.title }}<div class="tiny muted">{{ alert.summary }}</div></td>
+          <td class="mono small">{{ '%.2f'|format(alert.score) }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="muted small">No alerts linked.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card reveal" style="margin-top:var(--s-4)">
+  <h3>Recommended remediation</h3>
+  <p class="small muted" style="max-width:78ch">
+    Executing a runbook applies the change to the local shadow inventory ({{ aws_backend }}), re-evaluates the graph and records
+    every transition. High-risk actions always need an approver other than the proposer; blast radius above {{ max_blast_radius }}
+    principals is refused outright.
+  </p>
+  {% for action in actions %}
+  <div class="path" style="margin-top:var(--s-4);background:var(--stage)">
+    <div class="path-head">
+      <span class="path-title">#{{ action.id }} {{ action.title }}</span>
+      <span class="sev {{ 'critical' if action.risk_class == 'critical' else ('high' if action.risk_class == 'high' else 'medium') }}">{{ action.risk_class }}</span>
+      <span class="chip">{{ action.status }}</span>
+    </div>
+    <div class="small muted">{{ action.rationale }}</div>
+    <dl class="detail-list" style="margin-top:var(--s-3)">
+      <div><dt>Runbook</dt><dd>{{ action.runbook }} · {{ action.action_type }}</dd></div>
+      <div><dt>Blast radius</dt><dd>{{ action.blast_radius }} principal(s){% if action.blast_radius_detail %} — {{ action.blast_radius_detail.principals|join(', ') if action.blast_radius_detail.principals else '' }}{% endif %}</dd></div>
+      <div><dt>Approval</dt><dd>{{ 'required' if action.requires_approval else 'not required' }}{% if action.approver %} · approved by {{ action.approver }}{% endif %}</dd></div>
+      {% if action.dry_run_result %}
+      <div><dt>Dry run</dt><dd>{{ action.dry_run_result.predicted_effect or action.dry_run_result.summary or 'recorded' }}</dd></div>
+      {% endif %}
+    </dl>
+    <div class="form-row" style="margin-top:var(--s-4)">
+      {% for verb, label, cls in [('dry-run', 'Dry run', 'ghost'), ('approve', 'Approve', 'primary'), ('execute', 'Execute', 'primary'), ('reject', 'Reject', 'ghost'), ('rollback', 'Roll back', 'danger')] %}
+      <form method="post" action="/remediation/{{ action.id }}/{{ verb }}" data-pending="{{ label }}…">
+        <input type="hidden" name="next_url" value="/incidents/{{ incident.id }}">
+        <input type="hidden" name="actor" value="{{ actor }}">
+        <button class="btn {{ cls }}" type="submit">{{ label }}</button>
+      </form>
+      {% endfor %}
+    </div>
+    {% if audits.get(action.id) %}
+    <details open>
+      <summary>Audit trail ({{ audits[action.id]|length }})</summary>
+      <ul class="small" style="padding-left:18px;color:var(--text-dim)">
+        {% for row in audits[action.id] %}
+        <li style="margin:4px 0"><span class="mono tiny">{{ row.ts|ts }}</span> <strong style="color:var(--heading)">{{ row.event }}</strong> — {{ row.actor }}{% if row.detail and row.detail.note %} · {{ row.detail.note }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="empty" style="margin-top:var(--s-3)"><p>No remediation proposed for this incident.</p></div>
+  {% endfor %}
+</section>
+{% endblock %}

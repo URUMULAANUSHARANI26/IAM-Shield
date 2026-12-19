@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Alerts · IAM Shield{% endblock %}
+{% block content %}
+<header class="chapter-head">
+  <div>
+    <p class="eyebrow"><span class="chapter-num">05</span> Chapter five · raw findings</p>
+    <h1 class="chapter-title">What the detector <em>found</em>.</h1>
+  </div>
+  <p class="chapter-lede">
+    {{ alerts|length }} row(s) in run #{{ run.id }} · behavioural alerts, escalation paths, over-grants and
+    conflicting controls, each with the evidence that kept it.
+  </p>
+</header>
+
+<h2 class="sr-only">Findings in this run</h2>
+<form class="filters reveal" method="get" action="/alerts" role="search" aria-label="Filter alerts">
+  <div class="field">
+    <label for="alert-q">Filter by principal</label>
+    <input id="alert-q" type="search" name="q" value="{{ q }}" placeholder="e.g. AnalystService">
+  </div>
+  <div class="field">
+    <label for="alert-kind">Kind</label>
+    <select id="alert-kind" name="kind">
+      <option value="">All kinds</option>
+      {% for item in kinds %}<option value="{{ item }}" {{ 'selected' if kind == item else '' }}>{{ item.replace('_', ' ') }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="alert-severity">Severity</label>
+    <select id="alert-severity" name="severity">
+      <option value="">All severities</option>
+      {% for item in ['critical', 'high', 'medium', 'low', 'info'] %}<option value="{{ item }}" {{ 'selected' if severity == item else '' }}>{{ item }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="form-row">
+    <button class="btn primary" type="submit">Filter</button>
+    {% if q or kind or severity %}<a class="btn ghost" href="/alerts">Reset</a>{% endif %}
+  </div>
+</form>
+
+{% if alerts %}
+<div class="card reveal" style="margin-top:var(--s-4)">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Time</th><th>Kind</th><th>Severity</th><th>Principal</th><th>Finding</th><th>Score</th><th>Incident</th></tr></thead>
+      <tbody>
+      {% for alert in alerts %}
+        <tr>
+          <td class="tiny mono nowrap">{{ alert.ts|ts }}</td>
+          <td class="small">{{ alert.kind.replace('_', ' ') }}</td>
+          <td><span class="sev {{ alert.severity }}">{{ alert.severity }}</span></td>
+          <td class="small wrap-any"><a href="/identities?q={{ alert.principal_name }}">{{ alert.principal_name or '—' }}</a></td>
+          <td class="small" style="min-width:280px">{{ alert.title }}<div class="tiny muted">{{ alert.summary }}</div></td>
+          <td class="mono small">{{ '%.2f'|format(alert.score) }}</td>
+          <td class="tiny">{% if alert.incident_id %}<a href="/incidents/{{ alert.incident_id }}">#{{ alert.incident_id }}</a>{% else %}<span class="muted">standing</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="empty reveal" style="margin-top:var(--s-4)">
+  <h2 class="chapter-title" style="font-size:var(--fs-5);margin:0">No finding matches this filter.</h2>
+  <p>Try a broader principal name, or clear the kind and severity filters to see every finding in run #{{ run.id }}.</p>
+  <a class="btn primary" href="/alerts">Clear filters</a>
+</div>
+{% endif %}
+
+<p class="small muted" style="margin-top:var(--s-3);max-width:80ch">
+  Standing findings (over-grant, conflict) are recorded once per identity instead of per event, which is why the alert
+  count stays small while the audit log holds thousands of events.
+</p>
+{% endblock %}

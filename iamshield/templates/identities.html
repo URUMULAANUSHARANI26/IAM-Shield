@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Identities · IAM Shield{% endblock %}
+{% block content %}
+<header class="chapter-head">
+  <div>
+    <p class="eyebrow"><span class="chapter-num">02</span> Chapter two · cast of principals</p>
+    <h1 class="chapter-title">Every principal, <em>scored</em>.</h1>
+  </div>
+  <p class="chapter-lede">
+    {{ total }} principals across four accounts · {{ admin_count }} administrator-equivalent · {{ no_mfa }} without MFA.
+    Risk = 45% behaviour + 35% graph reachability + 20% residual over-grants.
+  </p>
+  <div class="chapter-actions">
+    <span class="badge">Replay fixture · synthetic</span>
+  </div>
+</header>
+
+<h2 class="sr-only">Principal list</h2>
+<div class="card reveal">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Identity</th><th>Account</th><th>Kind</th><th>MFA</th>
+          <th>Risk</th><th>Graph</th><th>Behaviour</th><th>Over-grant</th><th>Grants</th><th>Used</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>
+            <a href="/identities/{{ row.id }}">{{ row.name }}</a>
+            {% if row.admin %}<span class="chip">admin</span>{% endif %}
+            <div class="tiny muted mono wrap-any">{{ row.arn.split(':')[-1] }}</div>
+          </td>
+          <td class="small">{{ row.account }}</td>
+          <td class="small">{{ row.kind }}</td>
+          <td class="small {{ 'muted' if not row.mfa }}">{{ row.mfa|ton }}</td>
+          <td style="min-width:120px">
+            <div class="bar {{ 'danger' if row.score >= 80 else ('warn' if row.score >= 60 else '') }}">
+              <span style="width: {{ row.score }}%"></span>
+            </div>
+            <span class="tiny mono">{{ row.score|round1 }} · {{ row.severity }}</span>
+          </td>
+          <td class="mono small">{{ '%.2f'|format(row.graph) }}</td>
+          <td class="mono small">{{ '%.2f'|format(row.behavior) }}</td>
+          <td class="mono small">{{ '%.2f'|format(row.over_grant) }}</td>
+          <td class="mono small">{{ row.granted }}</td>
+          <td class="mono small">{{ row.used }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="10" class="muted small">No principals in this run.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<p class="small muted" style="margin-top:var(--s-3);max-width:80ch">
+  Grants / used compare the expanded effective permission set with the actions observed in the replayed audit log.
+  Amplifiers are added for paths that reach an administrator and for reachable crown-jewel resources.
+</p>
+{% endblock %}

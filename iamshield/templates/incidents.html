@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Incidents · IAM Shield{% endblock %}
+{% block content %}
+<header class="chapter-head">
+  <div>
+    <p class="eyebrow"><span class="chapter-num">04</span> Chapter four · correlated events</p>
+    <h1 class="chapter-title">{{ incidents|length }} incident{{ '' if incidents|length == 1 else 's' }} worth <em>a page</em>.</h1>
+  </div>
+  <p class="chapter-lede">
+    {{ incidents|length }} correlated incident(s) in run #{{ run.id }} · alerts grouped by identity,
+    time window and shared deploy.
+  </p>
+  <div class="chapter-actions">
+    <form method="post" action="/api/analysis/run" data-pending="Re-running…">
+      <button class="btn primary" type="submit">Re-run analysis</button>
+    </form>
+  </div>
+</header>
+
+<h2 class="sr-only">Incident list</h2>
+{% if incidents %}
+<div class="card reveal">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Incident</th><th>Principal</th><th>Severity</th><th>Risk</th><th>Technique</th><th>Opened</th><th>Alerts</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+      {% for incident in incidents %}
+        <tr>
+          <td class="small"><a href="/incidents/{{ incident.id }}">{{ incident.title }}</a>
+            <div class="tiny muted">{{ incident.probable_cause }}</div></td>
+          <td class="small wrap-any">{{ incident.principal_name }}<div class="tiny muted mono">{{ incident.principal_arn }}</div></td>
+          <td><span class="sev {{ incident.severity }}">{{ incident.severity }}</span></td>
+          <td class="mono small">{{ incident.risk_score|round1 }}</td>
+          <td class="small">{{ incident.technique or '—' }}</td>
+          <td class="tiny nowrap">{{ incident.opened_at|ts }}</td>
+          <td class="mono small">{{ incident.alert_count or 1 }}</td>
+          <td class="small">{{ incident.status }}{% if incident.closed_at %}<div class="tiny muted">closed {{ incident.closed_at|ts }}</div>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="empty reveal">
+  <h2 class="chapter-title" style="font-size:var(--fs-5);margin:0">Quiet run.</h2>
+  <p>No behavioural alert crossed the correlation threshold. Standing findings still live on the identities they belong to.</p>
+  <a class="btn ghost" href="/alerts">Inspect raw findings</a>
+</div>
+{% endif %}
+
+<section class="notice reveal" style="margin-top:var(--s-4)">
+  <h2>How correlation works</h2>
+  <p>Alerts that share a principal, fall inside the {{ params.get('correlation_window_minutes', 25) }}-minute window,
+  or trace back to the same deploy event are merged into one incident with a probable cause. Standing findings
+  (over-grants, conflicts) attach to the identity they belong to rather than firing their own page.</p>
+  <div class="form-row" style="margin-top:var(--s-2)"><a class="btn ghost" href="/alerts">All alerts &amp; findings</a></div>
+</section>
+{% endblock %}

@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Remediation · IAM Shield{% endblock %}
+{% block content %}
+<header class="chapter-head">
+  <div>
+    <p class="eyebrow"><span class="chapter-num">06</span> Chapter six · least privilege</p>
+    <h1 class="chapter-title">The fix, <em>staged</em> for approval.</h1>
+  </div>
+  <p class="chapter-lede">{{ total }} proposed action(s) · approval-gated runbooks against the <span class="mono">{{ aws_backend }}</span> backend.</p>
+  <div class="chapter-actions">
+    <form method="post" action="/api/analysis/run" data-pending="Re-running…">
+      <button class="btn ghost" type="submit">Re-run analysis</button>
+    </form>
+  </div>
+</header>
+
+<h2 class="sr-only">Action queue</h2>
+<div class="grid cols-4">
+  {% for status in ['proposed', 'approved', 'executed', 'rejected'] %}
+  <div class="card reveal" style="--i:{{ loop.index0 }}">
+    <h3>{{ status }}</h3>
+    <div class="value {{ 'accent' if status == 'proposed' else ('ok' if status == 'executed' else '') }}" data-countup="{{ counts.get(status, 0) }}">{{ counts.get(status, 0) }}</div>
+    <div class="hint">actions in this state</div>
+  </div>
+  {% endfor %}
+</div>
+
+<section class="notice reveal" style="margin-top:var(--s-4)">
+  <h2>Guardrails</h2>
+  <p>Every action runs as a runbook with a dry-run preview. Execution requires approval by an actor other than the
+  proposer (low-risk auto-approval {{ 'on' if auto_approve else 'off' }}), is refused when the blast radius exceeds
+  {{ max_blast_radius }} principals, and is rate-limited per hour. Each change is written to the shadow inventory and
+  can be rolled back; every transition lands in the append-only audit trail.</p>
+  <div class="form-row" style="margin-top:var(--s-2)">
+    <span class="tiny muted" style="margin-right:var(--s-2)">Available runbooks</span>
+    {% for name, spec in runbooks.items() %}<span class="chip">{{ name }}</span>{% endfor %}
+  </div>
+</section>
+
+{% for action in actions %}
+<article class="card reveal" style="margin-top:var(--s-4)">
+  <div class="path-head">
+    <span class="path-title">#{{ action.id }} {{ action.title }}</span>
+    <span class="sev {{ 'critical' if action.risk_class == 'critical' else ('high' if action.risk_class == 'high' else 'medium') }}">{{ action.risk_class }}</span>
+    <span class="chip">{{ action.status }}</span>
+    {% if action.incident_id %}<a class="chip" href="/incidents/{{ action.incident_id }}">incident #{{ action.incident_id }}</a>{% endif %}
+  </div>
+  <p class="small muted" style="margin:var(--s-1) 0 var(--s-3);max-width:78ch">{{ action.rationale }}</p>
+
+  <dl class="detail-list">
+    <div><dt>Principal</dt><dd class="mono wrap-any">{{ action.principal_arn }}</dd></div>
+    <div><dt>Runbook</dt><dd>{{ action.runbook }} · {{ action.action_type }}</dd></div>
+    <div><dt>Blast radius</dt><dd>{{ action.blast_radius }} principal(s)</dd></div>
+    <div><dt>Approval</dt><dd>{{ 'required' if action.requires_approval else 'not required' }}{% if action.approver %} · {{ action.approver }} at {{ action.approved_at|ts }}{% endif %}</dd></div>
+    <div><dt>Created</dt><dd>{{ action.created_at|ts }} by {{ action.actor or 'analysis' }}</dd></div>
+    {% if action.dry_run_result %}
+    <div><dt>Dry run</dt><dd>{{ action.dry_run_result.predicted_effect or action.dry_run_result.summary or 'recorded' }}</dd></div>
+    {% endif %}
+    {% if action.result %}
+    <div><dt>Result</dt><dd class="wrap-any">{{ action.result.summary or action.result.status or 'executed' }}{% if action.result.post_state %} · escalation paths after: {{ action.result.post_state.escalation_paths }}{% endif %}</dd></div>
+    {% endif %}
+    {% if action.rollback and action.rollback.reverted %}
+    <div><dt>Rollback</dt><dd>reverted at {{ action.rollback.at }}</dd></div>
+    {% endif %}
+  </dl>
+
+  <div class="form-row" style="margin-top:var(--s-4)">
+    {% for verb, label, cls in [('dry-run', 'Dry run', 'ghost'), ('approve', 'Approve', 'primary'), ('execute', 'Execute', 'primary'), ('reject', 'Reject', 'ghost'), ('rollback', 'Roll back', 'danger')] %}
+    <form method="post" action="/remediation/{{ action.id }}/{{ verb }}" data-pending="{{ label }}…">
+      <input type="hidden" name="next_url" value="/remediation">
+      <input type="hidden" name="actor" value="{{ actor }}">
+      <button class="btn {{ cls }}" type="submit">{{ label }}</button>
+    </form>
+    {% endfor %}
+  </div>
+
+  {% if audits.get(action.id) %}
+  <details open>
+    <summary>Audit trail ({{ audits[action.id]|length }})</summary>
+    <div class="table-wrap" style="margin-top:var(--s-2)">
+      <table>
+        <thead><tr><th>Time</th><th>Event</th><th>Actor</th><th>Detail</th></tr></thead>
+        <tbody>
+        {% for row in audits[action.id] %}
+          <tr>
+            <td class="tiny mono nowrap">{{ row.ts|ts }}</td>
+            <td class="small">{{ row.event }}</td>
+            <td class="small">{{ row.actor }}</td>
+            <td class="tiny muted wrap-any">{% if row.detail is mapping %}{% if row.detail.get('policy_arn') %}policy {{ row.detail.policy_arn.split('/')[-1] }}{% if row.detail.get('remove_actions') %} · remove {{ row.detail.remove_actions|join(', ') }}{% endif %}{% elif row.detail.get('principal_arn') %}target {{ row.detail.principal_arn.split('/')[-1] }}{% elif row.detail.get('note') %}{{ row.detail.note }}{% elif row.detail.get('params') %}{{ row.detail.params|tojson }}{% else %}—{% endif %}{% else %}{{ row.detail }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+</article>
+{% else %}
+<div class="empty reveal" style="margin-top:var(--s-4)">
+  <h2 class="chapter-title" style="font-size:var(--fs-5);margin:0">Nothing to approve yet.</h2>
+  <p>No remediation action has been proposed. Re-run the analysis, then open an incident from the chapter strip above to review its recommendation.</p>
+  <div class="form-row">
+    <form method="post" action="/api/analysis/run" data-pending="Re-running…"><button class="btn primary" type="submit">Re-run analysis</button></form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

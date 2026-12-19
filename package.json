@@ -1,0 +1,10 @@
+{
+  "name": "iam-shield",
+  "private": true,
+  "version": "1.0.0",
+  "description": "IAM Shield dashboard — FastAPI + Jinja2 (the start script launches uvicorn)",
+  "scripts": {
+    "dev": "python3 -m uvicorn main:app --host 0.0.0.0 --port 3000",
+    "start": "python3 -m uvicorn main:app --host 0.0.0.0 --port 3000"
+  }
+}

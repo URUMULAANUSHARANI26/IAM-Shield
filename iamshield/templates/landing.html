@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IAM Shield — watch privilege escalate before it becomes an incident</title>
+  <meta name="description" content="IAM Shield replays your cloud audit log, walks the identity graph for privilege-escalation paths, scores behavioural anomalies and stages least-privilege fixes with a blast radius and a rollback.">
+  <meta name="color-scheme" content="dark">
+  <link rel="preload" href="/static/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/style.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body data-page="landing">
+  <a class="sr-only" href="#main">Skip to content</a>
+
+  <header class="lp-top">
+    <a class="rail-brand" href="/">
+      <span class="rail-mark" aria-hidden="true">IS</span>
+      <span>
+        <span class="rail-word">IAM <em>Shield</em></span>
+        <span class="rail-sub">Identity risk theatre</span>
+      </span>
+    </a>
+    <nav class="lp-nav" aria-label="Landing sections">
+      <a href="#chain">The chain</a>
+      <a href="#detection">Detection</a>
+      <a href="#tonight">Tonight</a>
+      <a href="#inputs">Inputs</a>
+    </nav>
+    <a class="btn primary lp-top-cta" href="/overview">Open the console</a>
+  </header>
+
+  <main id="main">
+    <section class="hero lp-hero" aria-labelledby="hero-title">
+      <div class="lp-hero-copy">
+        <p class="eyebrow"><span class="lp-dot" aria-hidden="true"></span>
+          IAM Shield · replay of {{ '{:,}'.format(stats.get('events_total', 0)) }} audited events</p>
+        <h1 class="hero-title" id="hero-title">Watch privilege escalate <em>before</em> it becomes an incident.</h1>
+        <p class="hero-body">
+          Graph-walked escalation paths, behavioural anomalies and least-privilege fixes staged on one screen.
+          Each alert arrives scored, explained and paired with the exact permission to remove.
+        </p>
+        <div class="hero-actions">
+          {% if top_incident %}
+          <a class="btn primary" href="/incidents/{{ top_incident.id }}">
+            Open today's incident
+            <span class="mono tiny">risk {{ '%.1f'|format(top_incident.risk_score) }}</span>
+          </a>
+          {% else %}
+          <a class="btn primary" href="/overview">Open the console</a>
+          {% endif %}
+          <a class="btn ghost" href="/overview#inputs">Set the replay inputs</a>
+        </div>
+        <dl class="lp-facts">
+          <div><dt>Run</dt><dd class="mono">#{{ run.id }}</dd></div>
+          <div><dt>Scored</dt><dd class="mono">{{ '{:,}'.format(stats.get('events_scored', 0)) }} calls</dd></div>
+          <div><dt>Pipeline</dt><dd class="mono">{{ stats.get('duration_ms', 0) }} ms</dd></div>
+          <div><dt>Backend</dt><dd class="mono">{{ aws_backend }}</dd></div>
+        </dl>
+      </div>
+
+      <aside class="hero-panel lp-panel" aria-label="Highest correlated risk in the current replay">
+        <p class="score-label">Highest correlated risk</p>
+        {% if top_incident %}
+        <div class="score-row">
+          <span class="score is-hot" data-countup="{{ '%.1f'|format(top_incident.risk_score) }}" data-decimals="1">{{ '%.1f'|format(top_incident.risk_score) }}</span>
+          <span class="score-unit">/ 100</span>
+        </div>
+        <div class="score-meta">
+          <span class="sev {{ top_incident.severity }}">{{ top_incident.severity }}</span>
+          <span class="chip mono">{{ top_incident.principal_name }}</span>
+          <span class="chip mono">run #{{ run.id }}</span>
+        </div>
+        <ul class="evidence">
+          {% for item in top_incident.timeline[:3] %}
+          <li>
+            <div class="evidence-body">
+              <span class="evidence-kind mono tiny muted">{{ item.get('kind', 'signal')|replace('_', ' ') }}</span>
+              <span>{{ item.get('title', item.get('detail', '')) }}</span>
+            </div>
+          </li>
+          {% else %}
+          <li>{{ top_incident.summary }}</li>
+          {% endfor %}
+        </ul>
+        <a class="lp-panel-link mono tiny" href="/incidents/{{ top_incident.id }}">Read the evidence trail →</a>
+        {% else %}
+        <div class="score-row"><span class="score">0.0</span><span class="score-unit">/ 100</span></div>
+        <p class="small muted">No incident in this replay. Run the console to score the telemetry.</p>
+        {% endif %}
+      </aside>
+    </section>
+
+    {% if tape %}
+    <div class="lp-tape">
+      <p class="lp-tape-label mono tiny">Latest audited calls · live tape</p>
+      <ul class="lp-tape-list">
+        {% for event in tape[:8] %}
+        <li class="lp-tape-item mono">
+          <b>{{ event.action }}</b>
+          <span class="muted">{{ event.principal }}</span>
+          <span class="{{ 'muted' if event.ok else 'lp-deny' }}">{{ 'ok' if event.ok else 'denied' }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <section class="lp-band reveal" aria-label="This replay in numbers">
+      <div class="lp-band-cell">
+        <span class="lp-band-num" data-countup="{{ principal_count }}">{{ principal_count }}</span>
+        <span class="lp-band-label">identities under watch</span>
+      </div>
+      <div class="lp-band-cell">
+        <span class="lp-band-num" data-countup="{{ stats.get('escalation_paths', 0) }}">{{ stats.get('escalation_paths', 0) }}</span>
+        <span class="lp-band-label">escalation paths in the graph</span>
+      </div>
+      <div class="lp-band-cell">
+        <span class="lp-band-num" data-countup="{{ alert_count }}">{{ alert_count }}</span>
+        <span class="lp-band-label">scored alerts, {{ stats.get('incidents', 0) }} incidents</span>
+      </div>
+      <div class="lp-band-cell">
+        <span class="lp-band-num" data-countup="{{ stats.get('over_grants', 0) }}">{{ stats.get('over_grants', 0) }}</span>
+        <span class="lp-band-label">over-granted permissions to cut</span>
+      </div>
+    </section>
+
+    <section class="lp-section" id="chain" aria-labelledby="chain-title">
+      <div class="lp-section-head reveal">
+        <p class="chapter-num mono">01 — the chain</p>
+        <h2 class="lp-h2" id="chain-title">Nobody grants admin. <em>They borrow it.</em></h2>
+        <p class="lp-lede">
+          Escalation hides in the joins. A role that may pass a role, a group that inherited a policy, a
+          trust that accepts a session name. IAM Shield walks every hop of that graph and hands back the
+          shortest chain from a low-privilege identity to the sensitive resource behind it.
+        </p>
+      </div>
+
+      {% if lead_path %}
+      <div class="path lp-lead reveal" data-path data-autoplay>
+        <div class="path-head">
+          <h3 class="path-title" style="margin:0">{{ lead_path.source_name }} → {{ lead_path.target_name }}</h3>
+          <span class="sev {{ 'critical' if lead_path.score >= 0.9 else ('high' if lead_path.score >= 0.7 else 'medium') }}">
+            score {{ '%.2f'|format(lead_path.score) }}
+          </span>
+          <span class="chip mono tiny">{{ lead_path.steps|length }} hop{{ '' if lead_path.steps|length == 1 else 's' }}</span>
+          <button class="btn ghost lp-replay" type="button" data-replay>Replay the chain</button>
+        </div>
+        <p class="small muted lp-path-why">{{ lead_path.explanation }}</p>
+        <ol class="chain">
+          {% for step in lead_path.steps %}
+          <li>
+            <div>
+              <span class="mono small">{{ step.action }}</span>
+              <div class="step-why">{{ step.detail }}</div>
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+      </div>
+      {% else %}
+      <div class="empty reveal"><p>This replay found no escalation path — every principal stays inside the permissions its role already needs.</p></div>
+      {% endif %}
+    </section>
+
+    <section class="lp-section" id="detection" aria-labelledby="detection-title">
+      <div class="lp-section-head reveal">
+        <p class="chapter-num mono">02 — detection</p>
+        <h2 class="lp-h2" id="detection-title">Three readings of one log.</h2>
+        <p class="lp-lede">
+          Behaviour, permissions and the graph are scored separately, then correlated into a single incident
+          so an operator reads one story instead of forty rows.
+        </p>
+      </div>
+
+      <ol class="lp-rows">
+        <li class="lp-row reveal">
+          <span class="lp-row-num mono">01</span>
+          <div>
+            <h3>Behaviour that breaks its own baseline</h3>
+            <p>A per-identity model of the first {{ params.get('baseline_days', 7) }} days of activity, then every call
+              scored on rarity, new source country and first-time resource. The {{ stats.get('candidate_events', 0) }}
+              most unusual calls are opened up; the rest stay quiet.</p>
+          </div>
+          <span class="lp-row-meta mono">{{ stats.get('behavior_alerts', 0) }} behavioural alerts</span>
+        </li>
+        <li class="lp-row reveal">
+          <span class="lp-row-num mono">02</span>
+          <div>
+            <h3>Permissions nobody meant to hand out</h3>
+            <p>Wildcards, admin-equivalent actions, risky pairs and trust that accepts a pass-role. Each finding is
+              paired with the policy statement that caused it and the blast radius of removing it.</p>
+          </div>
+          <span class="lp-row-meta mono">{{ stats.get('over_grants', 0) }} over-grants · {{ stats.get('conflicts', 0) }} conflicts</span>
+        </li>
+        <li class="lp-row reveal">
+          <span class="lp-row-num mono">03</span>
+          <div>
+            <h3>Correlation, so the story arrives whole</h3>
+            <p>Alerts on one identity inside {{ params.get('correlation_window_minutes', 25) }} minutes are grouped into one
+              incident with a risk score, a probable cause and a timeline of the calls behind it.</p>
+          </div>
+          <span class="lp-row-meta mono">{{ stats.get('incidents', 0) }} incidents</span>
+        </li>
+      </ol>
+    </section>
+
+    <section class="lp-section" id="tonight" aria-labelledby="tonight-title">
+      <div class="lp-section-head reveal">
+        <p class="chapter-num mono">03 — tonight</p>
+        <h2 class="lp-h2" id="tonight-title">What the replay <em>found</em>.</h2>
+        <p class="lp-lede">Straight from run #{{ run.id }} — no mock data on this page.</p>
+      </div>
+
+      {% if incidents %}
+      <div class="lp-tonight">
+        <ol class="lp-incident-list">
+          {% for incident in incidents %}
+          <li class="reveal">
+            <a class="lp-incident" href="/incidents/{{ incident.id }}">
+              <span class="mono tiny muted">{{ incident.opened_at.strftime('%d %b · %H:%M') }} UTC</span>
+              <span class="lp-incident-title">{{ incident.title }}</span>
+              <span class="lp-incident-meta">
+                <span class="sev {{ incident.severity }}">{{ incident.severity }}</span>
+                <span class="mono tiny">{{ incident.principal_name }}</span>
+                <span class="mono tiny lp-risk">risk {{ '%.1f'|format(incident.risk_score) }}</span>
+              </span>
+            </a>
+          </li>
+          {% endfor %}
+        </ol>
+
+        {% if top_incident %}
+        <aside class="card lp-quote reveal">
+          <p class="score-label">Probable cause</p>
+          <p class="lp-quote-text">{{ top_incident.probable_cause }}</p>
+          <p class="tiny muted mono">{{ top_incident.technique }}</p>
+          <a class="btn ghost" href="/incidents/{{ top_incident.id }}">Walk this incident</a>
+        </aside>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="empty reveal">
+        <p>No incidents in this replay yet.</p>
+        <a class="btn primary" href="/overview#inputs">Set the inputs and run it</a>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="lp-section" id="inputs" aria-labelledby="inputs-title">
+      <div class="lp-input">
+        <div class="reveal">
+          <p class="chapter-num mono">04 — inputs</p>
+          <h2 class="lp-h2" id="inputs-title">Set the run, <em>then</em> watch it.</h2>
+          <p class="lp-lede">
+            The console takes the knobs that decide what counts as unusual: how long the quiet baseline is,
+            how rare a call must be to surface, and how tight the correlation window is. Change them, run the
+            replay, and the score, the chain and the fixes redraw from your own telemetry.
+          </p>
+          <a class="btn primary" href="/overview#inputs">Open the replay inputs</a>
+        </div>
+        <div class="lp-knobs reveal" aria-hidden="true">
+          <div class="lp-knob">
+            <span class="mono tiny muted">baseline days</span>
+            <span class="mono lp-knob-val">{{ params.get('baseline_days', 7) }}</span>
+            <span class="lp-knob-scale"><i style="width:50%"></i></span>
+          </div>
+          <div class="lp-knob">
+            <span class="mono tiny muted">anomaly threshold</span>
+            <span class="mono lp-knob-val">{{ '%.2f'|format(params.get('anomaly_threshold', 0.62)) }}</span>
+            <span class="lp-knob-scale"><i style="width:{{ (params.get('anomaly_threshold', 0.62) * 100)|round|int }}%"></i></span>
+          </div>
+          <div class="lp-knob">
+            <span class="mono tiny muted">correlation window</span>
+            <span class="mono lp-knob-val">{{ params.get('correlation_window_minutes', 25) }} min</span>
+            <span class="lp-knob-scale"><i style="width:{{ (params.get('correlation_window_minutes', 25) / 1.2)|round|int }}%"></i></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp-cta reveal" aria-labelledby="cta-title">
+      <p class="chapter-num mono">05 — the console</p>
+      <h2 class="lp-cta-title" id="cta-title">Every alert scored. Every fix reversible.</h2>
+      <p class="lp-lede">Dry-run a remediation to see its blast radius before anything is changed — then approve it, with a rollback attached.</p>
+      <div class="hero-actions">
+        <a class="btn primary" href="/overview">Enter the console</a>
+        <a class="btn ghost" href="/incidents">All incidents</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="lp-foot">
+    <p class="mono tiny">IAM Shield · replay console · run #{{ run.id }} · {{ '{:,}'.format(stats.get('events_total', 0)) }} audited events</p>
+    <nav aria-label="Console chapters">
+      {% for path, label, key in nav %}<a href="{{ path }}" class="tiny">{{ label }}</a>{% endfor %}
+    </nav>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

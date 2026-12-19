@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Evaluation · IAM Shield{% endblock %}
+{% block content %}
+{% set label_rows = metrics.labels or [] %}
+{% set benign_count = label_rows|selectattr('benign')|list|length %}
+{% set malicious_count = label_rows|length - benign_count %}
+<header class="chapter-head">
+  <div>
+    <p class="eyebrow"><span class="chapter-num">07</span> Chapter seven · scorecard</p>
+    <h1 class="chapter-title">How the replay <em>scored</em>.</h1>
+  </div>
+  <p class="chapter-lede">
+    Run #{{ metrics.run_id }} · {{ metrics.noise_reduction.events_total }} replayed audit events ·
+    {{ label_rows|length }} ground-truth labels ({{ malicious_count }} malicious, {{ benign_count }} benign traps).
+  </p>
+  <div class="chapter-actions"><span class="badge">Replay fixture · synthetic</span></div>
+</header>
+
+<h2 class="sr-only">Evaluation metrics</h2>
+{% if not metrics.available %}
+<div class="empty reveal">
+  <h2 class="chapter-title" style="font-size:var(--fs-5);margin:0">No run to evaluate yet.</h2>
+  <p>Run the analysis once; precision, recall and detection time are measured against the labelled fixture on every replay.</p>
+  <form method="post" action="/api/analysis/run" data-pending="Re-running…"><button class="btn primary" type="submit">Run analysis</button></form>
+</div>
+{% else %}
+
+<div class="grid cols-4">
+  <div class="card reveal">
+    <h3>Alert precision</h3>
+    <div class="value ok" data-countup="{{ metrics.alert_level.precision }}" data-decimals="2">{{ '%.2f'|format(metrics.alert_level.precision) }}</div>
+    <div class="hint">{{ metrics.alert_level.true_positives }} TP · {{ metrics.alert_level.false_positives }} FP</div>
+  </div>
+  <div class="card reveal" style="--i:1">
+    <h3>Alert recall</h3>
+    <div class="value ok" data-countup="{{ metrics.alert_level.recall }}" data-decimals="2">{{ '%.2f'|format(metrics.alert_level.recall) }}</div>
+    <div class="hint">{{ metrics.alert_level.false_negatives }} missed · F1 {{ '%.2f'|format(metrics.alert_level.f1) }}</div>
+  </div>
+  <div class="card reveal" style="--i:2">
+    <h3>Time to detect</h3>
+    <div class="value accent">{{ '%.0f'|format(metrics.detection_time.median_minutes) }}<span style="font-size:1.2rem"> min</span></div>
+    <div class="hint">median, max {{ '%.0f'|format(metrics.detection_time.max_minutes) }} min</div>
+  </div>
+  <div class="card reveal" style="--i:3">
+    <h3>Noise reduction</h3>
+    <div class="value accent">{{ '%.1f'|format(metrics.noise_reduction.suppression_ratio * 100) }}<span style="font-size:1.2rem">%</span></div>
+    <div class="hint">{{ metrics.noise_reduction.events_scored }} scored events → {{ metrics.noise_reduction.behavior_alerts }} alerts</div>
+  </div>
+</div>
+
+<div class="grid side" style="margin-top:var(--s-4)">
+  <div class="card reveal">
+    <h3>Detection parameters</h3>
+    <dl class="detail-list">
+      {% for key, value in metrics.parameters.items() %}<div><dt>{{ key.replace('_', ' ') }}</dt><dd class="mono">{{ value }}</dd></div>{% endfor %}
+    </dl>
+    <h3 style="margin-top:var(--s-5)">Pipeline counts</h3>
+    <dl class="detail-list">
+      {% for key, value in stats.items() %}<div><dt>{{ key.replace('_', ' ') }}</dt><dd class="mono">{{ value }}</dd></div>{% endfor %}
+    </dl>
+  </div>
+
+  <div class="card reveal" style="--i:1">
+    <h3>Funnel</h3>
+    {% set max_events = metrics.noise_reduction.events_total or 1 %}
+    {% for label, value in [('replayed events', metrics.noise_reduction.events_total), ('scored by the model', metrics.noise_reduction.events_scored), ('above candidate threshold', metrics.noise_reduction.candidate_events), ('alerts raised', metrics.noise_reduction.behavior_alerts), ('incidents opened', metrics.noise_reduction.incidents)] %}
+    <div class="bar-row">
+      <span class="label">{{ label }}</span>
+      <div class="bar"><span style="width: {{ (value / max_events * 100)|round(1) }}%"></span></div>
+      <span class="num">{{ value }}</span>
+    </div>
+    {% endfor %}
+    <p class="tiny muted" style="margin-top:var(--s-3)">
+      {{ '%.1f'|format(metrics.noise_reduction.events_per_alert) }} events per alert ·
+      {{ '%.1f'|format(metrics.noise_reduction.alerts_per_incident) }} alerts per incident ·
+      {{ metrics.noise_reduction.standing_findings }} standing findings (over-grant, conflict, exposure) recorded without paging.
+    </p>
+  </div>
+</div>
+
+<section class="card reveal" style="margin-top:var(--s-4)">
+  <h3>Ground-truth labels</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Label</th><th>Principal</th><th>Expected</th><th>Detected</th><th>Alert</th><th>TTD</th><th>Incident risk</th></tr></thead>
+      <tbody>
+      {% for label in metrics.labels %}
+        <tr>
+          <td class="small"><span class="mono tiny">{{ label.label }}</span>
+            <div class="tiny muted">{{ label.technique }}</div></td>
+          <td class="small wrap-any">{{ label.principal }}</td>
+          <td>{% if label.benign %}<span class="sev info">benign trap</span>{% else %}<span class="sev critical">malicious</span>{% endif %}</td>
+          <td>{% if label.benign %}
+                {% if label.detected %}<span class="sev high">false positive</span>{% else %}<span class="sev low">correctly quiet</span>{% endif %}
+              {% else %}
+                {% if label.detected %}<span class="sev low">detected</span>{% else %}<span class="sev critical">missed</span>{% endif %}
+              {% endif %}</td>
+          <td class="small">{{ label.first_alert or '—' }}{% if label.first_alert_score is not none %}<div class="tiny muted mono">score {{ '%.2f'|format(label.first_alert_score) }}</div>{% endif %}</td>
+          <td class="mono small">{{ ('%.0f min'|format(label.ttd_minutes)) if label.ttd_minutes is not none else '—' }}</td>
+          <td class="mono small">{{ label.incident_risk if label.incident_risk is not none else '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="tiny muted" style="margin-top:var(--s-3);max-width:88ch">
+    Benign traps are labelled to catch over-sensitive detection: the SRE on-call at 02:30 from the corporate VPN with MFA,
+    and the DataEng monthly bulk export. Neither identity, action nor location is novel for them, so the behavioural model
+    stays quiet even though the raw volume is high.
+  </p>
+</section>
+
+<section class="card reveal" style="margin-top:var(--s-4)">
+  <h3>Per-incident detection time</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Label</th><th>Minutes from first malicious event to first alert</th></tr></thead>
+      <tbody>
+      {% for row in metrics.detection_time.per_incident %}
+        <tr><td class="small mono">{{ row.label }}</td><td class="mono small">{{ '%.0f'|format(row.ttd_minutes) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="tiny muted" style="margin-top:var(--s-3);max-width:88ch">
+    The replay is scored event by event, so the first anomalous event of a labelled campaign alerts immediately; a live
+    deployment would add collector and polling latency.
+  </p>
+</section>
+{% endif %}
+{% endblock %}
